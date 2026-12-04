@@ -1,34 +1,4 @@
-import { InfoLabel, REFERENCE_WIDTH } from "@/types/annotation";
-
-function hexToRgba(hex: string, alpha: number): string {
-  const sanitized = hex.replace("#", "");
-  const fullHex =
-    sanitized.length === 3
-      ? sanitized
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : sanitized;
-
-  const num = parseInt(fullHex, 16);
-  if (Number.isNaN(num)) {
-    return `rgba(15, 23, 42, ${alpha})`;
-  }
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Failed to load image for export."));
-    img.src = src;
-  });
-}
+import { hexToRgba, InfoLabel, REFERENCE_WIDTH } from "@/types/annotation";
 
 export interface ExportOptions {
   format?: "png" | "jpeg";
@@ -39,108 +9,82 @@ export interface ExportOptions {
 const MAX_EXPORT_DIM = 4096;
 const MAX_EXPORT_PIXELS = 16_000_000;
 
-function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  mimeType: string,
-  quality: number
-): Promise<Blob> {
-  return new Promise((resolve, reject) => {
+const loadImage = (src: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Failed to load image for export."));
+    img.src = src;
+  });
+
+const canvasToBlob = (canvas: HTMLCanvasElement, mimeType: string, quality: number) =>
+  new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          reject(new Error("Failed to encode image."));
-          return;
-        }
-        resolve(blob);
-      },
+      (b) => (b ? resolve(b) : reject(new Error("Failed to encode image."))),
       mimeType,
       quality
     );
   });
-}
 
-/**
- * Renders the base photo and all placed InfoLabel items onto an offscreen
- * canvas at full natural resolution (capped safely for mobile canvas limits)
- * and returns the resulting image Blob.
- */
+/** Renders the base photo and placed InfoLabel items onto an offscreen canvas. */
 export async function renderAnnotatedImage(
   imageSrc: string,
   labels: InfoLabel[],
-  options: ExportOptions = {}
+  { format = "jpeg", quality = 0.85, targetMaxBytes }: ExportOptions = {}
 ): Promise<Blob> {
-  const { format = "jpeg", quality = 0.85, targetMaxBytes } = options;
   const img = await loadImage(imageSrc);
+  let w = img.naturalWidth;
+  let h = img.naturalHeight;
 
-  let targetWidth = img.naturalWidth;
-  let targetHeight = img.naturalHeight;
-
-  const maxDim = Math.max(targetWidth, targetHeight);
+  const maxDim = Math.max(w, h);
   if (maxDim > MAX_EXPORT_DIM) {
-    const ratio = MAX_EXPORT_DIM / maxDim;
-    targetWidth = Math.round(targetWidth * ratio);
-    targetHeight = Math.round(targetHeight * ratio);
+    const r = MAX_EXPORT_DIM / maxDim;
+    w = Math.round(w * r);
+    h = Math.round(h * r);
   }
-
-  const totalPixels = targetWidth * targetHeight;
-  if (totalPixels > MAX_EXPORT_PIXELS) {
-    const ratio = Math.sqrt(MAX_EXPORT_PIXELS / totalPixels);
-    targetWidth = Math.round(targetWidth * ratio);
-    targetHeight = Math.round(targetHeight * ratio);
+  if (w * h > MAX_EXPORT_PIXELS) {
+    const r = Math.sqrt(MAX_EXPORT_PIXELS / (w * h));
+    w = Math.round(w * r);
+    h = Math.round(h * r);
   }
 
   const canvas = document.createElement("canvas");
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
-
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Could not initialize 2D canvas context.");
-  }
+  if (!ctx) throw new Error("Could not initialize 2D canvas context.");
 
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-  const scale = canvas.width / REFERENCE_WIDTH;
+  ctx.drawImage(img, 0, 0, w, h);
+  const scale = w / REFERENCE_WIDTH;
 
   for (const label of labels) {
-    const trimmed = label.text.trim();
-    if (!trimmed) continue;
+    if (!label.text.trim()) continue;
 
-    const scaledFontSize = Math.max(10, label.fontSize * scale);
-    const lineHeight = scaledFontSize * 1.28;
-    const fontWeight = label.isBold ? "700" : "500";
+    const fs = Math.max(10, label.fontSize * scale);
+    const lh = fs * 1.28;
     const align = label.textAlign ?? "left";
-    ctx.font = `${fontWeight} ${scaledFontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    ctx.font = `${label.isBold ? "700" : "500"} ${fs}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
     ctx.textAlign = align;
     ctx.textBaseline = "middle";
 
     const lines = label.text.split("\n");
-    const maxLineWidth = Math.max(
-      ...lines.map((line) => ctx.measureText(line || " ").width)
-    );
-
-    const padX = label.badgeStyle === "none" ? 0 : scaledFontSize * 0.65;
-    const padY = label.badgeStyle === "none" ? 0 : scaledFontSize * 0.38;
-
-    const boxWidth = maxLineWidth + padX * 2;
-    const boxHeight = lines.length * lineHeight + padY * 2;
-
-    const centerX = (label.xPercent / 100) * canvas.width;
-    const centerY = (label.yPercent / 100) * canvas.height;
-
-    const boxX = centerX - boxWidth / 2;
-    const boxY = centerY - boxHeight / 2;
+    const maxLineW = Math.max(...lines.map((line) => ctx.measureText(line || " ").width));
+    const padX = label.badgeStyle === "none" ? 0 : fs * 0.65;
+    const padY = label.badgeStyle === "none" ? 0 : fs * 0.38;
+    const boxW = maxLineW + padX * 2;
+    const boxH = lines.length * lh + padY * 2;
+    const cx = (label.xPercent / 100) * w;
+    const cy = (label.yPercent / 100) * h;
+    const boxX = cx - boxW / 2;
+    const boxY = cy - boxH / 2;
 
     if (label.badgeStyle !== "none" && label.bgOpacity > 0) {
-      const radius =
-        label.badgeStyle === "pill"
-          ? Math.min(boxWidth, boxHeight) / 2
-          : Math.max(6, scaledFontSize * 0.35);
-
+      const radius = label.badgeStyle === "pill" ? Math.min(boxW, boxH) / 2 : Math.max(6, fs * 0.35);
       ctx.save();
       ctx.fillStyle = hexToRgba(label.bgColor, label.bgOpacity);
       ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxWidth, boxHeight, radius);
+      ctx.roundRect(boxX, boxY, boxW, boxH, radius);
       ctx.fill();
       ctx.restore();
     }
@@ -149,51 +93,31 @@ export async function renderAnnotatedImage(
     ctx.fillStyle = label.textColor;
     if (label.badgeStyle === "none") {
       ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
-      ctx.shadowBlur = Math.max(4, scaledFontSize * 0.18);
-      ctx.shadowOffsetY = Math.max(1, scaledFontSize * 0.06);
+      ctx.shadowBlur = Math.max(4, fs * 0.18);
+      ctx.shadowOffsetY = Math.max(1, fs * 0.06);
     }
 
-    const textX =
-      align === "left"
-        ? boxX + padX
-        : align === "right"
-          ? boxX + boxWidth - padX
-          : centerX;
-
-    const firstLineY = centerY - ((lines.length - 1) * lineHeight) / 2;
-    lines.forEach((line, index) => {
-      ctx.fillText(line, textX, firstLineY + index * lineHeight);
-    });
+    const textX = align === "left" ? boxX + padX : align === "right" ? boxX + boxW - padX : cx;
+    const firstY = cy - ((lines.length - 1) * lh) / 2;
+    lines.forEach((line, i) => ctx.fillText(line, textX, firstY + i * lh));
     ctx.restore();
   }
 
   const mimeType = format === "jpeg" ? "image/jpeg" : "image/png";
-
   let blob = await canvasToBlob(canvas, mimeType, quality);
 
-  if (
-    format === "jpeg" &&
-    targetMaxBytes &&
-    targetMaxBytes > 0 &&
-    blob.size > targetMaxBytes
-  ) {
-    for (const fallbackQuality of [0.78, 0.72]) {
-      const smaller = await canvasToBlob(canvas, mimeType, fallbackQuality);
-      blob = smaller;
-      if (smaller.size <= targetMaxBytes) {
-        break;
-      }
+  if (format === "jpeg" && targetMaxBytes && targetMaxBytes > 0 && blob.size > targetMaxBytes) {
+    for (const q of [0.78, 0.72]) {
+      blob = await canvasToBlob(canvas, mimeType, q);
+      if (blob.size <= targetMaxBytes) break;
     }
   }
-
   return blob;
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
+  const link = Object.assign(document.createElement("a"), { href: url, download: filename });
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

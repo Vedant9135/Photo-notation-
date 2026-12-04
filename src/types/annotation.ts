@@ -17,15 +17,11 @@ export interface InfoLabel {
   text: string;
   entries?: FieldEntry[];
   showFieldNames?: boolean;
-  /** Horizontal position as a percentage (0-100) of image width */
   xPercent: number;
-  /** Vertical position as a percentage (0-100) of image height */
   yPercent: number;
-  /** Font size scaled relative to a 1000px-wide reference image */
   fontSize: number;
   textColor: string;
   bgColor: string;
-  /** Background opacity between 0 and 1 */
   bgOpacity: number;
   badgeStyle: BadgeStyle;
   isBold: boolean;
@@ -42,40 +38,8 @@ export interface PhotoItem {
 export interface SavedBoxPlacement {
   anchorX: "left" | "right";
   anchorY: "top" | "bottom";
-  /** Percentage distance from the anchored horizontal edge (0-50) */
   offsetXPercent: number;
-  /** Percentage distance from the anchored vertical edge (0-50) */
   offsetYPercent: number;
-}
-
-export function getCornerPlacement(
-  xPercent: number,
-  yPercent: number
-): SavedBoxPlacement {
-  const anchorX = xPercent < 50 ? "left" : "right";
-  const anchorY = yPercent < 50 ? "top" : "bottom";
-  return {
-    anchorX,
-    anchorY,
-    offsetXPercent: anchorX === "left" ? xPercent : 100 - xPercent,
-    offsetYPercent: anchorY === "top" ? yPercent : 100 - yPercent,
-  };
-}
-
-export function resolveCornerPlacement(placement: SavedBoxPlacement): {
-  xPercent: number;
-  yPercent: number;
-} {
-  return {
-    xPercent:
-      placement.anchorX === "left"
-        ? placement.offsetXPercent
-        : 100 - placement.offsetXPercent,
-    yPercent:
-      placement.anchorY === "top"
-        ? placement.offsetYPercent
-        : 100 - placement.offsetYPercent,
-  };
 }
 
 export interface LabelStyleDraft {
@@ -88,6 +52,8 @@ export interface LabelStyleDraft {
   textAlign: TextAlign;
 }
 
+export const REFERENCE_WIDTH = 1000;
+
 export const DEFAULT_LABEL_STYLE: LabelStyleDraft = {
   fontSize: 28,
   textColor: "#000000",
@@ -98,18 +64,35 @@ export const DEFAULT_LABEL_STYLE: LabelStyleDraft = {
   textAlign: "left",
 };
 
-export const DEFAULT_FIELDS: FieldDefinition[] = [];
+export function getCornerPlacement(xPercent: number, yPercent: number): SavedBoxPlacement {
+  const anchorX = xPercent < 50 ? "left" : "right";
+  const anchorY = yPercent < 50 ? "top" : "bottom";
+  return {
+    anchorX,
+    anchorY,
+    offsetXPercent: anchorX === "left" ? xPercent : 100 - xPercent,
+    offsetYPercent: anchorY === "top" ? yPercent : 100 - yPercent,
+  };
+}
 
-export const REFERENCE_WIDTH = 1000;
+export function resolveCornerPlacement(p: SavedBoxPlacement) {
+  return {
+    xPercent: p.anchorX === "left" ? p.offsetXPercent : 100 - p.offsetXPercent,
+    yPercent: p.anchorY === "top" ? p.offsetYPercent : 100 - p.offsetYPercent,
+  };
+}
 
-export function formatEntriesToText(
-  entries: FieldEntry[],
-  showFieldNames: boolean
-): string {
+export function formatEntriesToText(entries: FieldEntry[], showFieldNames: boolean): string {
   return entries
-    .filter((entry) => entry.value.trim().length > 0)
-    .map((entry) =>
-      showFieldNames ? `${entry.name}: ${entry.value.trim()}` : entry.value.trim()
-    )
+    .filter((e) => e.value.trim().length > 0)
+    .map((e) => (showFieldNames ? `${e.name}: ${e.value.trim()}` : e.value.trim()))
     .join("\n");
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const s = hex.replace("#", "");
+  const n = parseInt(s.length === 3 ? s.replace(/./g, "$&$&") : s, 16);
+  return Number.isNaN(n)
+    ? `rgba(15, 23, 42, ${alpha})`
+    : `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }

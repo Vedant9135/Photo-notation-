@@ -26,45 +26,24 @@ export function PlaceInfoModal({
   onClose,
   onSubmit,
 }: PlaceInfoModalProps) {
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    if (initialEntries) {
-      for (const entry of initialEntries) {
-        initial[entry.fieldId] = entry.value;
-      }
-    }
-    return initial;
-  });
-
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries((initialEntries ?? []).map((e) => [e.fieldId, e.value]))
+  );
   const [newFieldName, setNewFieldName] = useState("");
   const [showAddField, setShowAddField] = useState(false);
 
+  const hasAnyValue = fields.some((f) => (values[f.id] ?? "").trim().length > 0);
+
   const handleAddNewField = () => {
     const trimmed = newFieldName.trim();
-    if (!trimmed) return;
-    const created = onAddField(trimmed);
-    if (created) {
-      setNewFieldName("");
-    }
+    if (trimmed && onAddField(trimmed)) setNewFieldName("");
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const entries: FieldEntry[] = fields.map((field) => ({
-      fieldId: field.id,
-      name: field.name,
-      value: values[field.id] ?? "",
-    }));
-
-    const hasAnyValue = entries.some((entry) => entry.value.trim().length > 0);
     if (!hasAnyValue) return;
-
-    onSubmit(entries);
+    onSubmit(fields.map((f) => ({ fieldId: f.id, name: f.name, value: values[f.id] ?? "" })));
   };
-
-  const hasAnyValue = fields.some(
-    (field) => (values[field.id] ?? "").trim().length > 0
-  );
 
   return (
     <div
@@ -80,17 +59,13 @@ export function PlaceInfoModal({
       >
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
           <div>
-            <h2 className="text-base font-semibold">
-              {isEditing ? "Edit Info" : "Add Info at This Spot"}
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Fill in the fields below. Fields are saved for next time.
-            </p>
+            <h2 className="text-base font-semibold">{isEditing ? "Edit Info" : "Add Info at This Spot"}</h2>
+            <p className="text-xs text-zinc-400">Fill in the fields below. Fields are saved for next time.</p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowAddField((prev) => !prev)}
+              onClick={() => setShowAddField((p) => !p)}
               aria-label="Add a new saved field"
               title="Add a new saved field"
               className={`flex h-8 w-8 items-center justify-center rounded-lg border text-base font-semibold transition ${
@@ -122,9 +97,7 @@ export function PlaceInfoModal({
               fields.map((field, index) => (
                 <div key={field.id}>
                   <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs font-medium text-zinc-300">
-                      {field.name}
-                    </label>
+                    <label className="text-xs font-medium text-zinc-300">{field.name}</label>
                     <button
                       type="button"
                       onClick={() => onRemoveField(field.id)}
@@ -138,12 +111,7 @@ export function PlaceInfoModal({
                     type="text"
                     autoFocus={index === 0}
                     value={values[field.id] ?? ""}
-                    onChange={(e) =>
-                      setValues((prev) => ({
-                        ...prev,
-                        [field.id]: e.target.value,
-                      }))
-                    }
+                    onChange={(e) => setValues((p) => ({ ...p, [field.id]: e.target.value }))}
                     placeholder={`Enter ${field.name}...`}
                     className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
                   />
@@ -152,12 +120,9 @@ export function PlaceInfoModal({
             )}
           </div>
 
-          {/* Quick Add New Field */}
           {showAddField && (
             <div className="mt-4 border-t border-zinc-800 pt-3.5">
-              <label className="mb-1.5 block text-xs font-medium text-zinc-400">
-                Add a new saved field
-              </label>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-400">Add a new saved field</label>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -185,7 +150,6 @@ export function PlaceInfoModal({
             </div>
           )}
 
-          {/* Show Field Names Toggle */}
           <label className="mt-3.5 flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
             <input
               type="checkbox"
